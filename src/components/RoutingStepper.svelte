@@ -5,7 +5,21 @@
 	 * is carried by the text captions (announced via aria-live); the SVGs
 	 * are decorative.
 	 */
+	import type { Driver } from 'driver.js';
+
 	type Step = { mt: string; mc: string };
+	type TourText = { title: string; body: string };
+	type Tour = {
+		start: string;
+		close: string;
+		prev: string;
+		next: string;
+		done: string;
+		progress: string;
+		controls: TourText;
+		legend: TourText;
+		steps: TourText[];
+	};
 	type Props = {
 		steps: Step[];
 		labels: {
@@ -19,9 +33,10 @@
 			legendTx: string;
 			legendQuiet: string;
 		};
+		tour: Tour;
 	};
 
-	let { steps, labels }: Props = $props();
+	let { steps, labels, tour }: Props = $props();
 	let i = $state(0);
 	const total = $derived(steps.length);
 
@@ -95,14 +110,96 @@
 	];
 
 	const reached = (step: number) => step >= 2;
+
+	/*
+	 * Guided tour (driver.js). Opens only on request, never on load. It
+	 * drives `i` itself, so the stepper's own buttons are blocked while it
+	 * runs; on close, focus returns to the button that opened it.
+	 */
+	let controlsEl: HTMLElement;
+	let lanesEl: HTMLElement;
+	let legendEl: HTMLElement;
+	let tourBtn: HTMLButtonElement;
+	let tourOpen = $state(false);
+	let active: Driver | undefined;
+
+	async function startTour() {
+		if (tourOpen) return;
+		tourOpen = true;
+		const [{ driver }] = await Promise.all([
+			import('driver.js'),
+			import('driver.js/dist/driver.css'),
+		]);
+		const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const card = (t: TourText) => ({ title: t.title, description: t.body });
+
+		active = driver({
+			popoverClass: 'prmsh-tour',
+			animate: !still,
+			smoothScroll: !still,
+			overlayColor: '#0b0d0c',
+			overlayOpacity: 0.78,
+			stagePadding: 10,
+			stageRadius: 2,
+			popoverOffset: 14,
+			disableActiveInteraction: true,
+			showProgress: true,
+			progressText: tour.progress,
+			nextBtnText: tour.next,
+			prevBtnText: tour.prev,
+			doneBtnText: tour.done,
+			closeBtnLabel: tour.close,
+			steps: [
+				{
+					element: controlsEl,
+					popover: { ...card(tour.controls), side: 'bottom', align: 'end' },
+					onHighlightStarted: () => (i = 0),
+				},
+				{
+					element: legendEl,
+					popover: { ...card(tour.legend), side: 'top', align: 'start' },
+				},
+				...tour.steps.map((t, n) => ({
+					element: lanesEl,
+					popover: { ...card(t), side: 'top' as const, align: 'center' as const },
+					onHighlightStarted: () => (i = n),
+				})),
+			],
+			onDestroyed: () => {
+				active = undefined;
+				tourOpen = false;
+				tourBtn?.focus();
+			},
+		});
+		active.drive();
+	}
+
+	$effect(() => () => active?.destroy());
 	const stepLabel = $derived(
 		labels.stepOf.replace('{n}', String(i + 1)).replace('{total}', String(total)),
 	);
 </script>
 
 <div class="stepper">
-	<div class="stepper__controls">
-		<p class="stepper__count mono" aria-hidden="true">{stepLabel}</p>
+	<div class="stepper__controls" bind:this={controlsEl}>
+		<div class="stepper__lead">
+			<p class="stepper__count mono" aria-hidden="true">{stepLabel}</p>
+			<button
+				type="button"
+				class="tour-btn"
+				bind:this={tourBtn}
+				onclick={startTour}
+				aria-expanded={tourOpen}
+			>
+				<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+					<circle cx="3" cy="12" r="2" />
+					<circle cx="8" cy="5" r="2" />
+					<circle cx="13" cy="10" r="2" />
+					<path d="M4.4 10.6 6.6 6.6M9.6 6.2l1.9 2.6" />
+				</svg>
+				{tour.start}
+			</button>
+		</div>
 		<div class="stepper__buttons">
 			<button
 				type="button"
@@ -131,7 +228,7 @@
 		</div>
 	</div>
 
-	<div class="lanes" aria-live="polite">
+	<div class="lanes" aria-live="polite" bind:this={lanesEl}>
 		<p class="visually-hidden">{stepLabel}</p>
 		{#each lanes as { id, name, lane } (id)}
 			<figure class="lane lane--{id}">
@@ -170,7 +267,7 @@
 		{/each}
 	</div>
 
-	<ul class="legend mono">
+	<ul class="legend mono" bind:this={legendEl}>
 		<li><span class="key key--client" aria-hidden="true"></span>{labels.legendClient}</li>
 		<li><span class="key key--companion" aria-hidden="true"></span>{labels.legendCompanion}</li>
 		<li><span class="key key--repeater" aria-hidden="true"></span>{labels.legendRepeater}</li>
@@ -193,8 +290,47 @@
 		gap: var(--s-3) var(--s-5);
 	}
 
+	.stepper__lead {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--s-2) var(--s-4);
+	}
+
 	.stepper__count {
 		color: var(--c-text-2);
+	}
+
+	/* Quiet, secondary to the step buttons: an offer, not a call to action. */
+	.tour-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--s-2);
+		min-height: 44px;
+		padding: 0 var(--s-1);
+		border: 0;
+		background: none;
+		color: var(--c-accent-2);
+		font: inherit;
+		font-size: var(--t-sm);
+		text-decoration: underline;
+		text-decoration-color: rgb(101 200 176 / 0.4);
+		text-underline-offset: 0.3em;
+		cursor: pointer;
+		transition: text-decoration-color 160ms var(--ease-out);
+	}
+
+	.tour-btn:hover {
+		text-decoration-color: currentColor;
+	}
+
+	.tour-btn svg {
+		width: 1rem;
+		height: 1rem;
+		flex: none;
+		fill: currentColor;
+		stroke: currentColor;
+		stroke-width: 1.25;
 	}
 
 	.stepper__buttons {
@@ -369,5 +505,126 @@
 		border-radius: 50%;
 		border-color: var(--c-accent);
 		background: var(--c-accent);
+	}
+
+	/*
+	 * Tour popover. driver.js mounts it outside this component and loads its
+	 * own CSS later, so every rule doubles the class to win on specificity.
+	 * The mesh-signal accent runs down the left edge, like a lane's top rule.
+	 */
+	:global(.driver-popover.prmsh-tour) {
+		--driver-popover-font-family: var(--f-body);
+		min-width: 0;
+		width: min(22rem, calc(100vw - 2rem));
+		max-width: none;
+		padding: var(--s-5) var(--s-5) var(--s-4);
+		color: var(--c-text);
+		background: var(--c-surface-2);
+		border: 1px solid var(--c-border-strong);
+		border-left: 3px solid var(--c-accent);
+		border-radius: var(--r-card);
+		box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.7);
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-title) {
+		padding-right: 2rem;
+		font-family: var(--f-display);
+		font-size: var(--t-lg);
+		font-weight: 650;
+		line-height: 1.25;
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-description) {
+		margin-top: var(--s-2);
+		color: var(--c-text-2);
+		font-size: var(--t-sm);
+		line-height: 1.55;
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-close-btn) {
+		top: var(--s-2);
+		right: var(--s-2);
+		width: 44px;
+		height: 44px;
+		color: var(--c-text-2);
+		font-size: 1.4rem;
+		border-radius: var(--r-control);
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-close-btn:hover),
+	:global(.driver-popover.prmsh-tour .driver-popover-close-btn:focus-visible) {
+		color: var(--c-text);
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-footer) {
+		gap: var(--s-3);
+		margin-top: var(--s-5);
+		padding-top: var(--s-3);
+		border-top: 1px solid var(--c-border);
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-progress-text) {
+		color: var(--c-text-2);
+		font-family: var(--f-mono);
+		font-size: var(--t-sm);
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-navigation-btns) {
+		gap: var(--s-2);
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-navigation-btns button + button) {
+		margin-inline-start: 0;
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-footer-btn) {
+		min-height: 44px;
+		padding: 0.5rem 1rem;
+		color: var(--c-text);
+		background: transparent;
+		border: 1px solid var(--c-border-strong);
+		border-radius: var(--r-control);
+		font-family: var(--f-body);
+		font-size: var(--t-sm);
+		font-weight: 600;
+		text-shadow: none;
+		transition:
+			background-color 160ms var(--ease-out),
+			border-color 160ms var(--ease-out);
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-footer-btn:hover) {
+		background: var(--c-surface);
+		border-color: var(--c-text-2);
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-next-btn) {
+		color: var(--c-on-accent);
+		background: var(--c-accent);
+		border-color: var(--c-accent);
+	}
+
+	:global(.driver-popover.prmsh-tour .driver-popover-next-btn:hover) {
+		background: var(--c-accent);
+		filter: brightness(1.08);
+	}
+
+	:global(.driver-popover.prmsh-tour :focus-visible) {
+		outline: var(--focus);
+		outline-offset: 3px;
+	}
+
+	/* Arrow: only the visible side of the border triangle takes the fill. */
+	:global(.driver-popover.prmsh-tour .driver-popover-arrow-side-top) {
+		border-top-color: var(--c-border-strong);
+	}
+	:global(.driver-popover.prmsh-tour .driver-popover-arrow-side-bottom) {
+		border-bottom-color: var(--c-border-strong);
+	}
+	:global(.driver-popover.prmsh-tour .driver-popover-arrow-side-left) {
+		border-left-color: var(--c-border-strong);
+	}
+	:global(.driver-popover.prmsh-tour .driver-popover-arrow-side-right) {
+		border-right-color: var(--c-border-strong);
 	}
 </style>
