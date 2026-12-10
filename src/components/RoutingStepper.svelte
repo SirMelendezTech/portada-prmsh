@@ -6,6 +6,10 @@
 	 * are decorative.
 	 */
 	import type { Driver } from 'driver.js';
+	// Static on purpose: Astro drops CSS that an island pulls in with a
+	// dynamic import() (the file is referenced but never emitted), so the
+	// stylesheet ships with the page and only the JS waits for the click.
+	import 'driver.js/dist/driver.css';
 
 	type Step = { mt: string; mc: string };
 	type TourText = { title: string; body: string };
@@ -112,24 +116,53 @@
 	const reached = (step: number) => step >= 2;
 
 	/*
-	 * Guided tour (driver.js). Opens only on request, never on load. It
-	 * drives `i` itself, so the stepper's own buttons are blocked while it
-	 * runs; on close, focus returns to the button that opened it.
+	 * Guided tour (driver.js). Opens by itself once per browser, when the
+	 * stepper has stayed mostly in view for a moment (AUTO_DELAY); the
+	 * button replays it any time. It drives `i` itself, so the stepper's own
+	 * buttons are blocked while it runs. Scrolling stays free: if the reader
+	 * scrolls the stepper out of view, the tour closes. On any other close,
+	 * focus returns to the tour button.
 	 */
+	const SEEN_KEY = 'prmsh:routing-tour-seen';
+	const AUTO_RATIO = 0.6;
+	const AUTO_DELAY = 700;
+
+	let rootEl: HTMLElement;
 	let controlsEl: HTMLElement;
 	let lanesEl: HTMLElement;
 	let legendEl: HTMLElement;
 	let tourBtn: HTMLButtonElement;
 	let tourOpen = $state(false);
 	let active: Driver | undefined;
+	let closedByScroll = false;
+
+	const seen = () => {
+		try {
+			return localStorage.getItem(SEEN_KEY) === '1';
+		} catch {
+			return false;
+		}
+	};
+	const markSeen = () => {
+		try {
+			localStorage.setItem(SEEN_KEY, '1');
+		} catch {
+			// Storage blocked: the tour may offer itself again next visit.
+		}
+	};
 
 	async function startTour() {
 		if (tourOpen) return;
 		tourOpen = true;
-		const [{ driver }] = await Promise.all([
-			import('driver.js'),
-			import('driver.js/dist/driver.css'),
-		]);
+		markSeen();
+		let driver: typeof import('driver.js').driver;
+		try {
+			({ driver } = await import('driver.js'));
+		} catch {
+			// Chunk failed to load (offline, stale deploy): leave the button usable.
+			tourOpen = false;
+			return;
+		}
 		const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 		const card = (t: TourText) => ({ title: t.title, description: t.body });
 
@@ -142,6 +175,7 @@
 			stagePadding: 10,
 			stageRadius: 2,
 			popoverOffset: 14,
+			allowScroll: true,
 			disableActiveInteraction: true,
 			showProgress: true,
 			progressText: tour.progress,
@@ -168,19 +202,47 @@
 			onDestroyed: () => {
 				active = undefined;
 				tourOpen = false;
-				tourBtn?.focus();
+				if (closedByScroll) closedByScroll = false;
+				else tourBtn?.focus({ preventScroll: true });
 			},
 		});
 		active.drive();
 	}
 
-	$effect(() => () => active?.destroy());
+	$effect(() => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const io = new IntersectionObserver(
+			([entry]) => {
+				clearTimeout(timer);
+				if (active && !entry.isIntersecting) {
+					closedByScroll = true;
+					active.destroy();
+					return;
+				}
+				// On short screens the stepper is taller than the viewport, so
+				// compare against whichever is smaller.
+				const enough =
+					entry.intersectionRect.height >=
+					AUTO_RATIO * Math.min(entry.boundingClientRect.height, innerHeight);
+				if (enough && !tourOpen && !seen()) {
+					timer = setTimeout(startTour, AUTO_DELAY);
+				}
+			},
+			{ threshold: [0, 0.2, 0.4, AUTO_RATIO, 0.8, 1] },
+		);
+		io.observe(rootEl);
+		return () => {
+			clearTimeout(timer);
+			io.disconnect();
+			active?.destroy();
+		};
+	});
 	const stepLabel = $derived(
 		labels.stepOf.replace('{n}', String(i + 1)).replace('{total}', String(total)),
 	);
 </script>
 
-<div class="stepper">
+<div class="stepper" bind:this={rootEl}>
 	<div class="stepper__controls" bind:this={controlsEl}>
 		<div class="stepper__lead">
 			<p class="stepper__count mono" aria-hidden="true">{stepLabel}</p>
