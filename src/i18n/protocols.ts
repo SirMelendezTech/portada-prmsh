@@ -137,6 +137,40 @@ const es = {
 		next: 'Siguiente paso',
 		reset: 'Volver al inicio',
 		stepOf: 'Paso {n} de {total}',
+		tour: {
+			start: 'Recorrido guiado',
+			close: 'Cerrar recorrido',
+			prev: 'Anterior',
+			next: 'Siguiente',
+			done: 'Terminar',
+			progress: '{{current}} de {{total}}',
+			controls: {
+				title: 'Avanza a tu ritmo',
+				body: 'Estos botones mueven el mensaje un paso a la vez. El recorrido los usa por ti; al terminar puedes repetirlo por tu cuenta.',
+			},
+			legend: {
+				title: 'Cómo leer los radios',
+				body: 'Un círculo grande puede retransmitir. Uno pequeño es un companion, que nunca retransmite. Un cuadrado es un repetidor. El relleno marca quién transmite y el borde punteado, quién lo oyó y se quedó callado.',
+			},
+			steps: [
+				{
+					title: 'Mismo comienzo',
+					body: 'En las dos redes, A transmite y los radios cercanos lo oyen. Hasta aquí no hay diferencia.',
+				},
+				{
+					title: 'Quién retransmite',
+					body: 'Aquí se separan. En Meshtastic cualquier radio puede retransmitir y el más lejano va primero. En MeshCore solo retransmiten los repetidores.',
+				},
+				{
+					title: 'El mensaje llega a B',
+					body: 'Las dos redes lo entregan tras dos retransmisiones. MeshCore además le devuelve a A la ruta que funcionó: 2 → 4.',
+				},
+				{
+					title: 'El próximo mensaje',
+					body: 'Las dos redes reutilizan la ruta que ya entregó. Transmiten menos radios, así que el canal queda más libre para los demás.',
+				},
+			],
+		},
 		illustrative:
 			'Diagrama simplificado. En una red real, quién oye a quién depende del terreno, la altura y las antenas.',
 		steps: [
@@ -331,6 +365,40 @@ const en: ProtocolsCopy = {
 		next: 'Next step',
 		reset: 'Start over',
 		stepOf: 'Step {n} of {total}',
+		tour: {
+			start: 'Guided tour',
+			close: 'Close tour',
+			prev: 'Back',
+			next: 'Next',
+			done: 'Finish',
+			progress: '{{current}} of {{total}}',
+			controls: {
+				title: 'Go at your own pace',
+				body: 'These buttons move the message one step at a time. The tour presses them for you; afterwards you can replay it on your own.',
+			},
+			legend: {
+				title: 'How to read the radios',
+				body: 'A large circle can relay. A small one is a companion, which never relays. A square is a repeater. A filled shape is transmitting; a dashed outline heard it and stayed quiet.',
+			},
+			steps: [
+				{
+					title: 'Same start',
+					body: 'On both networks, A transmits and the nearby radios hear it. No difference yet.',
+				},
+				{
+					title: 'Who relays',
+					body: 'This is where they split. On Meshtastic any radio can relay and the farthest one goes first. On MeshCore only repeaters relay.',
+				},
+				{
+					title: 'The message reaches B',
+					body: 'Both networks deliver it after two relays. MeshCore also sends A the route that worked: 2 → 4.',
+				},
+				{
+					title: 'The next message',
+					body: 'Both networks reuse the route that already delivered. Fewer radios transmit, which leaves the channel freer for everyone else.',
+				},
+			],
+		},
 		illustrative:
 			'Simplified diagram. On a real network, who hears whom depends on terrain, height and antennas.',
 		steps: [
